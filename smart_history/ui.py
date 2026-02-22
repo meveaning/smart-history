@@ -342,15 +342,35 @@ class PrefixTriggerUI(InteractiveUI):
         return i == len(pattern)
 
     def _create_key_bindings(self):
-        """重写键盘绑定，Enter键执行命令而不是复制到剪贴板。"""
-        kb = super()._create_key_bindings()
+        """重写键盘绑定，只保留导航和执行功能，移除收藏切换功能。"""
+        kb = KeyBindings()
 
-        # 修改Enter键行为
+        @kb.add('c-c')
+        @kb.add('q')
+        def _(event):
+            """Quit on Ctrl+C or q."""
+            event.app.exit()
+
+        @kb.add('up')
+        def _(event):
+            """Move selection up."""
+            if self.filtered_history:
+                self.selected_index = max(0, self.selected_index - 1)
+                self._refresh_display(event.app)
+
+        @kb.add('down')
+        def _(event):
+            """Move selection down."""
+            if self.filtered_history:
+                self.selected_index = min(len(self.filtered_history) - 1, self.selected_index + 1)
+                self._refresh_display(event.app)
+
         @kb.add('enter')
         def _(event):
+            """直接返回选中的命令字符串。"""
             if self.filtered_history and self.selected_index < len(self.filtered_history):
                 selected = self.filtered_history[self.selected_index].command
-                event.app.exit(result=selected)  # 直接返回命令字符串
+                event.app.exit(result=selected)
 
         return kb
 
@@ -392,6 +412,18 @@ class PrefixTriggerUI(InteractiveUI):
 
     def run(self):
         """运行UI并返回选中的命令，不打印复制消息。"""
+        import sys
+
+        # 检查是否在真实终端中
+        if not sys.stdin.isatty():
+            # 非终端环境：回退到简单命令行界面
+            return self._run_simple()
+
+        # 正常终端环境：使用原有的交互式界面
+        return self._run_interactive()
+
+    def _run_interactive(self):
+        """原有的交互式终端界面。"""
         from prompt_toolkit.layout import Layout, HSplit, Window
         from prompt_toolkit.layout.controls import FormattedTextControl
         from prompt_toolkit.application import Application
@@ -425,3 +457,47 @@ class PrefixTriggerUI(InteractiveUI):
         except Exception as e:
             print(f"Error in prefix trigger mode: {e}")
             return None
+
+    def _run_simple(self):
+        """简单命令行界面，用于非终端环境。"""
+        if not self.filtered_history:
+            if not self.history:
+                print("\n🎯 您还没有收藏任何命令")
+                print("先使用 hist 进入交互模式，按 f 键收藏常用命令")
+                print("或直接添加收藏: hist -f add '你的命令'")
+            else:
+                print(f"\n🔍 没有找到匹配 '{self.current_filter}' 的收藏命令")
+                print("提示: 使用 hist config set fuzzy_search true 启用模糊匹配")
+            return None
+
+        # 显示匹配的收藏命令
+        print(f"收藏命令搜索: '{self.current_filter}'\n")
+        for i, entry in enumerate(self.filtered_history, 1):
+            print(f"{i:3d}. {entry.command}")
+
+        # 如果只有一个匹配项，直接返回
+        if len(self.filtered_history) == 1:
+            print(f"\n📋 找到1个匹配命令:")
+            return self.filtered_history[0].command
+
+        # 多个匹配项：让用户选择
+        print(f"\n📋 找到{len(self.filtered_history)}个匹配命令")
+        print("输入序号选择命令（回车取消）")
+
+        while True:
+            try:
+                choice = input("选择: ").strip()
+                if choice == "":
+                    print("取消选择")
+                    return None
+
+                idx = int(choice) - 1
+                if 0 <= idx < len(self.filtered_history):
+                    return self.filtered_history[idx].command
+                else:
+                    print(f"请输入 1-{len(self.filtered_history)} 之间的数字")
+            except ValueError:
+                print("请输入有效的数字")
+            except KeyboardInterrupt:
+                print("\n取消选择")
+                return None

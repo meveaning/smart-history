@@ -2,6 +2,7 @@
 
 import click
 import subprocess
+import pyperclip
 from typing import Optional, List
 
 from .core import HistoryReader
@@ -52,10 +53,19 @@ def hist(keywords, regex, favorites, limit, show_all, interactive, execute_keywo
         if selected_command:
             if getattr(config, 'prefix_execute_directly', True):
                 click.echo(f"执行: {selected_command}")
+                try:
+                    pyperclip.copy(selected_command)
+                except Exception as e:
+                    click.echo(f"⚠️ 无法复制到剪贴板: {e}")
                 subprocess.run(selected_command, shell=True)
                 return 0
             else:
                 click.echo(selected_command)
+                try:
+                    pyperclip.copy(selected_command)
+                    click.echo("📋 命令已复制到剪贴板")
+                except Exception as e:
+                    click.echo(f"⚠️ 无法复制到剪贴板: {e}")
                 return 0
         else:
             click.echo("取消选择或没有匹配的命令")
@@ -87,10 +97,19 @@ def hist(keywords, regex, favorites, limit, show_all, interactive, execute_keywo
             if selected_command:
                 if getattr(config, 'prefix_execute_directly', True):
                     click.echo(f"执行: {selected_command}")
+                    try:
+                        pyperclip.copy(selected_command)
+                    except Exception as e:
+                        click.echo(f"⚠️ 无法复制到剪贴板: {e}")
                     subprocess.run(selected_command, shell=True)
                     return 0
                 else:
                     click.echo(selected_command)
+                    try:
+                        pyperclip.copy(selected_command)
+                        click.echo("📋 命令已复制到剪贴板")
+                    except Exception as e:
+                        click.echo(f"⚠️ 无法复制到剪贴板: {e}")
                     return 0
             else:
                 click.echo("取消选择或没有匹配的命令")

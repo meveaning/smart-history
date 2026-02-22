@@ -34,7 +34,7 @@ class Config:
 
     # h!前缀触发配置
     prefix_trigger_enabled: bool = True
-    prefix_execute_directly: bool = True  # 直接执行还是只输出
+    prefix_execute_directly: bool = False  # 直接执行还是只输出
     prefix_search_mode: str = "favorites"  # favorites, history, both
 
     # Internal

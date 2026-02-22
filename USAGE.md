@@ -181,46 +181,46 @@ Smart History 自动**去重**所有查询结果：
 ### 快速开始
 1. 确保已设置短别名: `alias h='hist'` (安装脚本会提示)
 2. 重新加载shell配置: `source ~/.bashrc` 或 `source ~/.zshrc`
-3. 使用: `h !nano` 或 `hist !nano`
+3. 使用: `hist !nano`（如果已设置别名 `alias h='hist'`，也可用 `h !nano`）
 
 **重要提示**: `!` 是shell的历史扩展字符，可能会被shell提前解析。如果遇到问题，请使用以下方法：
-- 使用引号: `h '!nano'` 或 `hist '!nano'`
-- 使用转义: `h \!nano` 或 `hist \!nano`
+- 使用引号: `hist '!nano'`（推荐）
+- 使用转义: `hist \!nano`（推荐）
 - 或使用 `hist` 命令直接搜索: `hist -f nano` 查看收藏命令
 
 ### 使用方法
 
 #### 方法1: !前缀（可能受shell扩展影响）
-- `h !<关键词>`: 搜索包含关键词的收藏命令（注意!和关键词之间无空格）
-- `h !`: 显示所有收藏命令
-- **重要**: 如果shell扩展导致问题，使用引号：`h '!<关键词>'` 或转义：`h \!<关键词>`
+- `hist !<关键词>`: 搜索包含关键词的收藏命令（注意!和关键词之间无空格）
+- `hist !`: 显示所有收藏命令
+- **重要**: 如果shell扩展导致问题，使用引号：`hist '!<关键词>'`（推荐）或转义：`hist \!<关键词>`
 
 #### 方法2: -e/--execute选项（推荐，无shell扩展问题）
-- `h -e <关键词>`: 搜索并执行包含关键词的收藏命令
+- `hist -e <关键词>`: 搜索并输出包含关键词的收藏命令（默认只输出不直接执行）
 - `hist --execute <关键词>`: 同上
-- 示例: `h -e nano`, `hist -e git commit`
+- 示例: `hist -e nano`, `hist -e git commit`
 
 #### 交互操作
-- 在交互界面中使用↑↓键选择命令，按Enter执行
+- 在交互界面中使用↑↓键选择命令，按Enter输出命令（默认配置下不直接执行）
 
 ### 示例
 ```bash
 # 方法1: 使用-e/--execute选项（推荐，无shell扩展问题）
-h -e nano
+hist -e nano
 hist --execute git
-h -e "git commit"
+hist -e "git commit"
 
 # 方法2: 使用!前缀（注意shell扩展）
 # 推荐使用引号避免shell扩展问题
-h '!nano'
+hist '!nano'
 hist '!git'
-h '!git commit'
+hist '!git commit'
 
 # 显示所有收藏命令供选择
-h '!'  # 或 h -e "" (空关键词)
+hist '!'  # 或 hist -e "" (空关键词)
 
 # 如果遇到shell扩展问题，可以使用转义
-h \!nano
+hist \!nano
 
 # 或者直接查看收藏命令（不执行）
 hist -f nano
