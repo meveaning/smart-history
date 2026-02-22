@@ -64,8 +64,10 @@ class InteractiveUI:
         # Setup style
         self.style = Style.from_dict({
             'prompt': 'ansicyan bold',
-            'selected': 'ansigreen bold',
+            'selected': 'reverse ansigreen bold',  # 反转颜色更明显
             'normal': '',
+            'favorite': 'ansimagenta bold',
+            'history': '',
         })
 
     def _apply_filter(self, filter_text: str):
@@ -138,6 +140,44 @@ class InteractiveUI:
                     self.favorites_manager.add_favorite(selected)
                 self._refresh_display(event.app)
 
+        # Handle character input for filtering
+        @kb.add('<any>')
+        def _(event):
+            """Handle character input for filtering."""
+            char = event.key_sequence[0].key
+            # Ignore control characters and special keys
+            if len(char) == 1 and ord(char) >= 32 and ord(char) <= 126:
+                self.current_filter += char
+                self._apply_filter(self.current_filter)
+                self._refresh_display(event.app)
+
+        # Handle backspace
+        @kb.add('c-h')  # Ctrl+H is backspace in some terminals
+        def _(event):
+            """Handle backspace for filtering."""
+            if self.current_filter:
+                self.current_filter = self.current_filter[:-1]
+                self._apply_filter(self.current_filter)
+                self._refresh_display(event.app)
+
+        # Handle delete
+        @kb.add('delete')
+        def _(event):
+            """Handle delete for filtering."""
+            if self.current_filter:
+                self.current_filter = self.current_filter[:-1]
+                self._apply_filter(self.current_filter)
+                self._refresh_display(event.app)
+
+        # Handle escape to clear filter
+        @kb.add('escape')
+        def _(event):
+            """Clear filter on escape."""
+            if self.current_filter:
+                self.current_filter = ""
+                self._apply_filter(self.current_filter)
+                self._refresh_display(event.app)
+
         return kb
 
     def _refresh_display(self, app):
@@ -148,91 +188,187 @@ class InteractiveUI:
 
     def _get_display_text(self):
         """Get formatted text for display."""
-        lines = []
+        from prompt_toolkit.formatted_text import FormattedText
 
-        # Header
-        if self.favorites_mode:
-            lines.append(FormattedText([('class:prompt', "Favorites Mode - ")]))
-        else:
-            lines.append(FormattedText([('class:prompt', "Smart History - ")]))
+        fragments = []
 
-        lines.append(FormattedText([
-            ('class:prompt', f"Filter: {self.current_filter} | "),
-            ('class:prompt', f"Showing {len(self.filtered_history)}/{len(self.history)} commands")
-        ]))
-
-        lines.append(FormattedText([('', "")]))  # Empty line
+        # No header here - it's in the separate header window
+        # Just show the history entries
 
         # History entries
         for i, entry in enumerate(self.filtered_history[:20]):  # Show first 20
-            if i == self.selected_index:
-                # Selected entry
-                prefix = "> "
-                style = "class:selected"
-                favorite_indicator = "★ " if self.favorites_manager.is_favorite(entry.command) else "  "
+            is_selected = i == self.selected_index
+            is_favorite = self.favorites_manager.is_favorite(entry.command)
+
+            # Row number
+            row_num = f"{i+1:3d}. "
+            if is_selected:
+                fragments.append(('class:selected', "▶ "))
+                fragments.append(('class:selected', row_num))
             else:
-                prefix = "  "
-                style = "class:normal"
-                favorite_indicator = "★ " if self.favorites_manager.is_favorite(entry.command) else "  "
+                fragments.append(('', "  "))
+                fragments.append(('', row_num))
 
-            # Truncate long commands
+            # Favorite indicator
+            if is_favorite:
+                fragments.append(('class:favorite', "★ "))
+            else:
+                fragments.append(('', "  "))
+
+            # Command text
             display_cmd = entry.command
-            if len(display_cmd) > 80:
-                display_cmd = display_cmd[:77] + "..."
+            if len(display_cmd) > 70:
+                display_cmd = display_cmd[:67] + "..."
 
-            lines.append(FormattedText([
-                (style, f"{prefix}{favorite_indicator}{display_cmd}")
-            ]))
+            if is_selected:
+                fragments.append(('class:selected', display_cmd))
+            else:
+                fragments.append(('', display_cmd))
 
-        # Footer
-        lines.append(FormattedText([('', "")]))
-        lines.append(FormattedText([
-            ('class:prompt', "↑↓: Navigate | Enter: Copy | f: Favorite | q: Quit")
-        ]))
+            fragments.append(('', "\n"))
 
-        return lines
+        # If no commands to show
+        if not self.filtered_history:
+            fragments.append(('class:prompt', "\n  No commands match current filter"))
+
+        return FormattedText(fragments)
 
     def run(self):
         """Run the interactive UI."""
-        session = PromptSession(
-            message=[('class:prompt', 'hist> ')],
-            completer=HistoryCompleter(self.history),
-            key_bindings=self.bindings,
-            style=self.style,
-            complete_while_typing=True,
-            refresh_interval=0.5,
+        from prompt_toolkit.layout import Layout, HSplit, Window
+        from prompt_toolkit.layout.controls import FormattedTextControl
+        from prompt_toolkit.application import Application
+        from prompt_toolkit.formatted_text import FormattedText
+
+        # Create a FormattedTextControl for displaying history
+        display_control = FormattedTextControl(
+            text=self._get_display_text,
+            focusable=True,
         )
 
+        # Create header with status
+        header_text = lambda: FormattedText([
+            ('class:prompt', "★ " if self.favorites_mode else "📜 "),
+            ('class:prompt bold', "Smart History" + (" - f" if self.favorites_mode else "")),
+            ('class:prompt', f" | Filter: '{self.current_filter}'"),
+            ('class:prompt', f" | {len(self.filtered_history)}/{len(self.history)} commands"),
+        ])
+
+        footer_text = lambda: FormattedText([
+            ('class:prompt', "↑↓:Navigate • Enter:Copy • f:Toggle favorite • q:Quit"),
+        ])
+
+        # Create layout
+        body = HSplit([
+            Window(height=1, content=FormattedTextControl(header_text)),
+            Window(content=display_control),
+            Window(height=1, content=FormattedTextControl(footer_text)),
+        ])
+
+        # Create application
+        app = Application(
+            layout=Layout(body),
+            key_bindings=self.bindings,
+            style=self.style,
+            full_screen=False,
+            mouse_support=False,
+        )
+
+        # Run the application
         try:
-            while True:
-                try:
-                    # Get user input
-                    user_input = session.prompt()
-
-                    if user_input.strip().lower() in ('q', 'quit', 'exit'):
-                        break
-                    elif user_input.strip().lower() in ('fav', 'favorites'):
-                        # Switch to favorites mode
-                        ui = InteractiveUI(favorites_mode=True)
-                        ui.run()
-                        break
-                    else:
-                        # Apply filter
-                        self._apply_filter(user_input)
-
-                        # Create a simple display
-                        print(f"\nFilter: '{user_input}' - Showing {len(self.filtered_history)} commands")
-                        for i, entry in enumerate(self.filtered_history[:20], 1):
-                            prefix = ">" if i-1 == self.selected_index else " "
-                            fav = "★ " if self.favorites_manager.is_favorite(entry.command) else "  "
-                            print(f"{prefix}{fav}{i:3d}. {entry.command[:80]}")
-
-                        print("\nPress Enter to copy selected command, arrows to navigate, q to quit")
-
-                except KeyboardInterrupt:
-                    break
-                except EOFError:
-                    break
-
+            result = app.run()
+            if result:
+                print(f"\n📋 Copied to clipboard: {result[:80]}{'...' if len(result) > 80 else ''}")
+        except KeyboardInterrupt:
+            print("\n✗ Interrupted")
         except Exception as e:
             print(f"Error in interactive mode: {e}")
+
+
+class PrefixTriggerUI(InteractiveUI):
+    """交互式选择器，专门用于h!前缀触发功能。"""
+
+    def __init__(self, initial_filter: str = ""):
+        # 只搜索收藏命令
+        super().__init__(favorites_mode=True)
+        self.initial_filter = initial_filter
+        self._apply_filter(initial_filter)
+
+    def _create_key_bindings(self):
+        """重写键盘绑定，Enter键执行命令而不是复制到剪贴板。"""
+        kb = super()._create_key_bindings()
+
+        # 修改Enter键行为
+        @kb.add('enter')
+        def _(event):
+            if self.filtered_history and self.selected_index < len(self.filtered_history):
+                selected = self.filtered_history[self.selected_index].command
+                event.app.exit(result=selected)  # 直接返回命令字符串
+
+        return kb
+
+    def _get_display_text(self):
+        """自定义显示文本，隐藏不必要的元素。"""
+        from prompt_toolkit.formatted_text import FormattedText
+
+        fragments = []
+
+        # 显示标题
+        fragments.append(('class:prompt', f"收藏命令搜索: '{self.current_filter}'\n\n"))
+
+        # 命令列表
+        for i, entry in enumerate(self.filtered_history[:20]):
+            is_selected = i == self.selected_index
+            row_num = f"{i+1:3d}. "
+
+            if is_selected:
+                fragments.append(('class:selected', "▶ "))
+                fragments.append(('class:selected', row_num))
+                fragments.append(('class:selected', entry.command))
+            else:
+                fragments.append(('', "  "))
+                fragments.append(('', row_num))
+                fragments.append(('', entry.command))
+
+            fragments.append(('', "\n"))
+
+        if not self.filtered_history:
+            fragments.append(('class:prompt', "\n  没有找到匹配的收藏命令\n"))
+
+        return FormattedText(fragments)
+
+    def run(self):
+        """运行UI并返回选中的命令，不打印复制消息。"""
+        from prompt_toolkit.layout import Layout, HSplit, Window
+        from prompt_toolkit.layout.controls import FormattedTextControl
+        from prompt_toolkit.application import Application
+        from prompt_toolkit.formatted_text import FormattedText
+
+        # Create a FormattedTextControl for displaying history
+        display_control = FormattedTextControl(
+            text=self._get_display_text,
+            focusable=True,
+        )
+
+        # Create layout without header and footer
+        body = HSplit([
+            Window(content=display_control),
+        ])
+
+        # Create application
+        app = Application(
+            layout=Layout(body),
+            key_bindings=self.bindings,
+            style=self.style,
+            full_screen=False,
+            mouse_support=False,
+        )
+
+        # Run the application
+        try:
+            return app.run()
+        except KeyboardInterrupt:
+            return None
+        except Exception as e:
+            print(f"Error in prefix trigger mode: {e}")
+            return None

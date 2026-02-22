@@ -32,6 +32,11 @@ class Config:
     auto_sync: bool = False
     max_history_size: int = 10000
 
+    # h!前缀触发配置
+    prefix_trigger_enabled: bool = True
+    prefix_execute_directly: bool = True  # 直接执行还是只输出
+    prefix_search_mode: str = "favorites"  # favorites, history, both
+
     # Internal
     config_version: int = 1
 
