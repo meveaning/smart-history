@@ -26,7 +26,8 @@ from .config import Config, get_config
 @click.option('--limit', '-l', type=int, default=100, help='Limit number of results (default: 100)')
 @click.option('--all', '-a', 'show_all', is_flag=True, help='Show all results (no limit)')
 @click.option('--interactive', '-i', is_flag=True, help='Enter interactive mode')
-def hist(keywords, regex, favorites, limit, show_all, interactive):
+@click.option('--execute', '-e', 'execute_keyword', type=str, help='Search and execute favorites matching keyword (alternative to ! prefix)')
+def hist(keywords, regex, favorites, limit, show_all, interactive, execute_keyword):
     """Enhanced command line history management tool.
 
     Without arguments: enters interactive mode.
@@ -36,6 +37,30 @@ def hist(keywords, regex, favorites, limit, show_all, interactive):
     Use --all to show all results (no limit).
     Default limit is 100 results.
     """
+    # 检查是否使用-e/--execute选项
+    if execute_keyword is not None:
+        config = get_config()
+        if not getattr(config, 'prefix_trigger_enabled', True):
+            click.echo("!前缀触发功能已禁用，使用 hist config set prefix_trigger_enabled true 启用")
+            return 1
+
+        # 调用前缀触发UI
+        from .ui import PrefixTriggerUI
+        ui = PrefixTriggerUI(initial_filter=execute_keyword)
+        selected_command = ui.run()
+
+        if selected_command:
+            if getattr(config, 'prefix_execute_directly', True):
+                click.echo(f"执行: {selected_command}")
+                subprocess.run(selected_command, shell=True)
+                return 0
+            else:
+                click.echo(selected_command)
+                return 0
+        else:
+            click.echo("取消选择或没有匹配的命令")
+            return 1
+
     # 检查是否触发!前缀模式
     if keywords and keywords[0].startswith('!'):
         # 检查前缀触发功能是否启用

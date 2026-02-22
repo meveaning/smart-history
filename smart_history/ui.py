@@ -19,6 +19,7 @@ import pyperclip
 
 from .core import HistoryReader, HistoryEntry
 from .favorites import FavoritesManager
+from .config import get_config
 
 
 class HistoryCompleter(Completer):
@@ -292,7 +293,53 @@ class PrefixTriggerUI(InteractiveUI):
         # 只搜索收藏命令
         super().__init__(favorites_mode=True)
         self.initial_filter = initial_filter
+        self.current_filter = initial_filter
+        # 直接应用过滤，避免父类空过滤的影响
         self._apply_filter(initial_filter)
+
+    def _apply_filter(self, filter_text: str):
+        """应用过滤，支持模糊匹配。"""
+        self.current_filter = filter_text
+        config = get_config()
+
+        if not filter_text:
+            self.filtered_history = self.history[:]
+        else:
+            fuzzy_enabled = getattr(config, 'fuzzy_search', False)
+
+            if fuzzy_enabled:
+                # 模糊匹配：搜索词的每个字符按顺序出现在命令中（不要求连续）
+                filter_lower = filter_text.lower()
+                self.filtered_history = [
+                    entry for entry in self.history
+                    if self._fuzzy_match(filter_lower, entry.command.lower())
+                ]
+            else:
+                # 默认子字符串匹配
+                filter_lower = filter_text.lower()
+                self.filtered_history = [
+                    entry for entry in self.history
+                    if filter_lower in entry.command.lower()
+                ]
+
+        # Reset selection
+        if self.filtered_history:
+            self.selected_index = min(self.selected_index, len(self.filtered_history) - 1)
+        else:
+            self.selected_index = 0
+
+    def _fuzzy_match(self, pattern: str, text: str) -> bool:
+        """简单的模糊匹配：检查pattern的每个字符是否按顺序出现在text中。"""
+        if not pattern:
+            return True
+
+        i = 0
+        for char in text:
+            if i < len(pattern) and char == pattern[i]:
+                i += 1
+            if i == len(pattern):
+                return True
+        return i == len(pattern)
 
     def _create_key_bindings(self):
         """重写键盘绑定，Enter键执行命令而不是复制到剪贴板。"""
@@ -333,7 +380,13 @@ class PrefixTriggerUI(InteractiveUI):
             fragments.append(('', "\n"))
 
         if not self.filtered_history:
-            fragments.append(('class:prompt', "\n  没有找到匹配的收藏命令\n"))
+            if not self.history:
+                fragments.append(('class:prompt', "\n  🎯 您还没有收藏任何命令\n"))
+                fragments.append(('class:prompt', "  先使用 hist 进入交互模式，按 f 键收藏常用命令\n"))
+                fragments.append(('class:prompt', "  或直接添加收藏: hist -f add '你的命令'\n"))
+            else:
+                fragments.append(('class:prompt', f"\n  🔍 没有找到匹配 '{self.current_filter}' 的收藏命令\n"))
+                fragments.append(('class:prompt', "  提示: 使用 hist config set fuzzy_search true 启用模糊匹配\n"))
 
         return FormattedText(fragments)
 
