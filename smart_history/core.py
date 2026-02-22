@@ -8,6 +8,7 @@ from typing import List, Optional, Dict, Any
 from dataclasses import dataclass
 from datetime import datetime
 import subprocess
+import sys
 
 
 @dataclass
@@ -55,8 +56,67 @@ class HistoryReader:
                 if histfile:
                     self.history_file = Path(histfile).expanduser()
 
+    def _read_memory_history(self) -> List[HistoryEntry]:
+        """Try to read history from shell memory (more up-to-date)."""
+        entries = []
+        try:
+            if self.shell_type == 'zsh':
+                # zsh: fc -l 1 lists all history entries with numbers
+                result = subprocess.run(
+                    ['zsh', '-c', 'fc -l 1'],
+                    capture_output=True,
+                    text=True,
+                    timeout=2
+                )
+                if result.returncode == 0:
+                    lines = result.stdout.strip().split('\n')
+                    for line in lines:
+                        # Format: "number command"
+                        # e.g., "1   echo hello"
+                        parts = line.strip().split(None, 1)
+                        if len(parts) >= 2:
+                            entries.append(HistoryEntry(command=parts[1]))
+            elif self.shell_type == 'bash':
+                # bash: history command
+                result = subprocess.run(
+                    ['bash', '-c', 'history'],
+                    capture_output=True,
+                    text=True,
+                    timeout=2
+                )
+                if result.returncode == 0:
+                    lines = result.stdout.strip().split('\n')
+                    for line in lines:
+                        # Format: "number command"
+                        parts = line.strip().split(None, 1)
+                        if len(parts) >= 2:
+                            entries.append(HistoryEntry(command=parts[1]))
+        except Exception as e:
+            # Silently fall back to file history
+            pass
+
+        # Memory history is oldest first, reverse to make newest first
+        entries.reverse()
+        return entries
+
     def read_history(self) -> List[HistoryEntry]:
-        """Read and parse shell history file."""
+        """Read and parse shell history, preferring memory history if available."""
+        # Force write current shell history to file before reading
+        try:
+            if self.shell_type == 'zsh':
+                subprocess.run(['zsh', '-c', 'fc -W'], capture_output=True, timeout=1)
+            elif self.shell_type == 'bash':
+                subprocess.run(['bash', '-c', 'history -w'], capture_output=True, timeout=1)
+        except Exception:
+            pass  # Ignore errors, fall back to existing history file
+
+        # First try memory history (most up-to-date)
+        memory_entries = self._read_memory_history()
+        if memory_entries:
+            # Deduplicate memory history
+            return self.deduplicate_history(memory_entries)
+
+        # Fall back to file history
         if not self.history_file or not self.history_file.exists():
             return []
 
@@ -81,6 +141,8 @@ class HistoryReader:
 
         # Reverse to show most recent first
         entries.reverse()
+        # Deduplicate
+        entries = self.deduplicate_history(entries)
         return entries
 
     def _parse_zsh_history(self, content: str) -> List[HistoryEntry]:
@@ -131,16 +193,29 @@ class HistoryReader:
 
         return entries
 
+    def deduplicate_history(self, history: List[HistoryEntry]) -> List[HistoryEntry]:
+        """Remove duplicate commands from history, keeping the most recent entry."""
+        seen = {}
+        # Process in order to keep the first occurrence (most recent when history is newest-first)
+        for entry in history:
+            cmd = entry.command
+            if cmd not in seen:
+                seen[cmd] = entry
+        # Return in same order (most recent first)
+        return list(seen.values())
+
     def search_keyword(self, keyword: str, history: List[HistoryEntry]) -> List[HistoryEntry]:
         """Search history for commands containing keyword (case-insensitive)."""
         keyword_lower = keyword.lower()
-        return [entry for entry in history if keyword_lower in entry.command.lower()]
+        results = [entry for entry in history if keyword_lower in entry.command.lower()]
+        return self.deduplicate_history(results)
 
     def search_regex(self, pattern: str, history: List[HistoryEntry]) -> List[HistoryEntry]:
         """Search history using regex pattern."""
         try:
             regex = re.compile(pattern)
-            return [entry for entry in history if regex.search(entry.command)]
+            results = [entry for entry in history if regex.search(entry.command)]
+            return self.deduplicate_history(results)
         except re.error:
             # Invalid regex, fall back to keyword search
             return self.search_keyword(pattern, history)

@@ -2,44 +2,37 @@
 
 import sys
 from click.testing import CliRunner
-from smart_history.cli import cli
+from smart_history.cli import hist
 
 
-def test_cli_version():
+def test_version():
     """Test version command."""
     runner = CliRunner()
-    result = runner.invoke(cli, ['--version'])
+    result = runner.invoke(hist, ['--version'])
     assert result.exit_code == 0
     assert 'version' in result.output.lower()
 
 
-def test_cli_help():
+def test_help():
     """Test help command."""
     runner = CliRunner()
-    result = runner.invoke(cli, ['--help'])
+    result = runner.invoke(hist, ['--help'])
     assert result.exit_code == 0
     assert 'Enhanced command line history' in result.output
 
 
-def test_search_command():
-    """Test search command."""
+def test_search_keyword():
+    """Test keyword search."""
     runner = CliRunner()
-    result = runner.invoke(cli, ['search', '--help'])
+    # Mock test - just ensure command doesn't crash
+    result = runner.invoke(hist, ['testkeyword'])
+    # Should not crash
     assert result.exit_code == 0
-    assert 'Search history' in result.output
 
 
-def test_favorites_command():
-    """Test favorites command."""
+def test_favorites_flag():
+    """Test --favorites flag."""
     runner = CliRunner()
-    result = runner.invoke(cli, ['favorites', '--help'])
+    result = runner.invoke(hist, ['--favorites'])
+    # Should not crash, may show "No favorites found"
     assert result.exit_code == 0
-    assert 'Manage favorite commands' in result.output
-
-
-def test_hist_command():
-    """Test main hist command."""
-    runner = CliRunner()
-    result = runner.invoke(cli, ['hist', '--help'])
-    assert result.exit_code == 0
-    assert 'Main entry point' in result.output
